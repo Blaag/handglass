@@ -2,7 +2,7 @@
 
 A 320×240 touchscreen Home Assistant dashboard for the **M5Stack CoreS3 K128**, built with ESPHome. Carry it around on battery, swipe between live readings, and switch between Graphic and three Braille-chart Terminal styles.
 
-![HAndglass running its dashboard transitions with demo data](media/showcase.gif)
+![HAndglass demo: Burn and Crumble reveal hourly weather and Powerwall, followed by Model Y, Terminal Xcel Live, and Amber thermostat history](media/showcase.gif)
 
 **[Watch the demo with sound](https://raw.githubusercontent.com/Blaag/handglass/main/media/showcase.mp4)** · **[Every screen](media/gallery.md)** · **[Animation gallery](media/effects.md)**
 

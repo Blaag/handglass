@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 
 namespace esphome {
 inline uint32_t capture_clock = 0;
@@ -126,11 +127,12 @@ struct Capture {
   void clock(int frame_index) { esphome::capture_clock = 1000 + frame_index * 1000 / fps; }
 
   void transition(std::ostream &file, const View &from, const View &to, int clear,
-                  bool reveal, bool plot, bool wake, int hold) {
+                  bool reveal, bool plot, bool wake, int hold, int lead = fps / 2,
+                  std::optional<DisplayStyle> destination = std::nullopt) {
     esphome::capture_seed = 117;
     plot_progress = 1;
     render(framebuffer, from.page, from.tab, -1);
-    for (int i = 0; i < fps / 2; ++i) framebuffer.write(file);
+    for (int i = 0; i < lead; ++i) framebuffer.write(file);
 
     int frame_index = 0;
     clock(frame_index);
@@ -143,6 +145,7 @@ struct Capture {
       }
     }
 
+    if (destination) style = *destination;
     screen_effects.reset_reveal();
     terminal_reveal.start(reveal, style != DisplayStyle::Dashboard);
     dashboard_motion.open_plot(plot, reveal, to.page, to.tab);
@@ -166,6 +169,18 @@ struct Capture {
     draw(file);
     file.close();
     if (!file) std::exit(1);
+  }
+
+  void showcase(std::ostream &file, int hold) {
+    // Graphic clears work on pixels. Switch to Terminal after those clears and
+    // use only the framebuffer glow on the Terminal arrivals.
+    constexpr int burn = static_cast<int>(ScreenEffect::Burn);
+    constexpr int crumble = static_cast<int>(ScreenEffect::Crumble);
+    style = DisplayStyle::Dashboard;
+    transition(file, views[0], views[4], burn, false, true, false, hold);
+    transition(file, views[4], views[7], crumble, false, true, false, hold);
+    transition(file, views[9], views[1], -1, false, false, true, hold, hold + fps/2, DisplayStyle::TerminalColor);
+    transition(file, views[1], views[13], -1, false, false, true, hold + fps/2, fps/2, DisplayStyle::Amber);
   }
 
   void run(const std::string &dir, const std::string &selection) {
@@ -192,21 +207,8 @@ struct Capture {
       make(prefix + "phosphor-wake-effect", [&](auto &file) { transition(file, views[0], views[0], -1, false, false, true, fps); });
     }
     if (selection.empty() || selection == "showcase") {
-      save(dir + "/teaser", [&](auto &file) {
-        style = DisplayStyle::Dashboard;
-        transition(file, views[0], views[4], 2, false, true, false, fps);
-        style = DisplayStyle::TerminalColor;
-        transition(file, views[1], views[13], 5, true, true, false, fps);
-      });
-      save(dir + "/showcase", [&](auto &file) {
-        style = DisplayStyle::Dashboard;
-        transition(file, views[0], views[4], 2, false, true, false, fps * 2);
-        transition(file, views[4], views[2], 4, false, true, false, fps * 2);
-        style = DisplayStyle::TerminalColor;
-        transition(file, views[1], views[13], 5, true, true, false, fps * 2);
-        style = DisplayStyle::Green;
-        transition(file, views[6], views[7], 3, true, true, true, fps * 2);
-      });
+      save(dir + "/teaser", [&](auto &file) { showcase(file, fps); });
+      save(dir + "/showcase", [&](auto &file) { showcase(file, fps * 2); });
     }
   }
 };
