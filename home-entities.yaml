@@ -59,6 +59,30 @@ text_sensor:
     on_value:
       - lambda: pocket::decode(x, pocket::dashboard.car_battery, 0.5f, 0.f);
   - platform: homeassistant
+    id: powerwall_kw_history
+    entity_id: sensor.cores3_battery_history
+    attribute: powerwall_kw
+    on_value:
+      - lambda: pocket::decode<pocket::samples, 4>(x, pocket::dashboard.battery_flows.powerwall_kw, 0.01f, -327.68f);
+  - platform: homeassistant
+    id: bluetti_ac_in_history
+    entity_id: sensor.cores3_battery_history
+    attribute: bluetti_ac_in
+    on_value:
+      - lambda: pocket::decode<pocket::samples, 4>(x, pocket::dashboard.battery_flows.bluetti_ac_in, 1.f, 0.f);
+  - platform: homeassistant
+    id: bluetti_ac_out_history
+    entity_id: sensor.cores3_battery_history
+    attribute: bluetti_ac_out
+    on_value:
+      - lambda: pocket::decode<pocket::samples, 4>(x, pocket::dashboard.battery_flows.bluetti_ac_out, 1.f, 0.f);
+  - platform: homeassistant
+    id: model_y_miles_history
+    entity_id: sensor.cores3_battery_history
+    attribute: car_miles
+    on_value:
+      - lambda: pocket::decode<pocket::samples, 4>(x, pocket::dashboard.battery_flows.car_miles, 0.1f, 0.f);
+  - platform: homeassistant
     id: gas30_summary
     entity_id: sensor.cores3_30_day_energy
     attribute: gas_summary

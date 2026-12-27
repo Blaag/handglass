@@ -10,7 +10,7 @@ A 320×240 touchscreen Home Assistant dashboard for the **M5Stack CoreS3 K128**,
 
 - **Home:** Live grid import/export, solar production and forecast, house load, 30-second Xcel demand averages, and separate 30-day electricity and gas views.
 - **Weather:** Current conditions, hourly temperature/wind/gusts, and a five-day outlook.
-- **Batteries:** At-a-glance and detail views for Powerwall, Bluetti AC180, and Model Y, plus the handheld's own battery estimate in Settings.
+- **Batteries:** 24-hour charge charts with Powerwall charge/discharge kW, Bluetti AC input/output watts, or Model Y miles driven, plus the handheld's own battery estimate in Settings.
 - **Thermostats:** Room temperature, setpoint, HVAC activity, history, and optional tap controls. Swipes navigate; thermostat controls require a tap, a live connection and Home Assistant state feedback.
 - **Display:** Graphic, Terminal Color, Amber, and Green. Clear effects, Reveal, Plotter, and Phosphor Wake can be configured independently.
 

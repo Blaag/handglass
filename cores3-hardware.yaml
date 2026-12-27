@@ -257,9 +257,9 @@ display:
             const bool cached = !std::isfinite(id(car_range).state);
             batteries(canvas, small, font_large, tab_index, id(powerwall_soc).state, online ? id(powerwall_power).state : NAN, id(powerwall_reserve).state,
                 id(ac180_soc).state, id(ac180_ac_in).state + id(ac180_dc_in).state,
-                id(ac180_out).state + id(ac180_dc_out).state, stale,
+                id(ac180_out).state + id(ac180_dc_out).state, id(ac180_ac_in).state, id(ac180_out).state, stale,
                 id(ac180_runtime).state, id(car_soc).state, cached ? id(cached_range).state : id(car_range).state, id(car_miles).state, cached,
-                dashboard.powerwall_battery, dashboard.bluetti_battery, dashboard.car_battery, plot_progress);
+                dashboard.powerwall_battery, dashboard.bluetti_battery, dashboard.car_battery, dashboard.battery_flows, plot_progress);
             break;
           }
           default: {

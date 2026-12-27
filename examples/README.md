@@ -6,7 +6,7 @@
 
 - The signed demand meter is in **W**, with positive import and negative export. The Home net-energy input sums two **Wh** series before converting to kWh.
 - House and solar live power are in **kW**. Their daily accumulators are in **kWh** and use their `last_reset` local date to reject yesterday's value.
-- Powerwall power is in **kW** (negative when discharging); the Bluetti input/output values are in **W**. State of charge is in percent, estimated Bluetti runtime in minutes, and car range in miles.
+- Powerwall power is in **kW** (negative when charging); the Bluetti input/output values are in **W**. State of charge is in percent, estimated Bluetti runtime in minutes, and car range and odometer in miles.
 - Downstairs uses standard climate attributes including `hvac_action`. Upstairs also maps an optional equipment running sensor and running-state detail. Check the mappings and temperature units before enabling controls.
 
 ## History and daily totals
@@ -15,7 +15,7 @@
 |---|---|
 | `daily-weather-ha.yaml` | `sensor.cores3_daily_weather`; add this list item under HA's `template:` configuration. The forecast packet is the `five_days` attribute. |
 | `dashboard-history.sql` | `sensor.cores3_dashboard_history`, state column `snapshot`; packed five-minute grid and solar history, odometer/range and Bluetti freshness. |
-| `battery-detail.sql` | `sensor.cores3_battery_history`, state column `snapshot`; packed 24-hour SOC histories. |
+| `battery-detail.sql` | `sensor.cores3_battery_history`, state column `snapshot`; packed 24-hour SOC histories, signed Powerwall kW, Bluetti AC input/output watts, and Model Y cumulative miles. The Powerwall load and Bluetti advertisement entities confirm telemetry coverage; missing inputs leave gaps. |
 | `thermostat-history.sql` | `sensor.cores3_thermostat_history`, state column `snapshot`; packed room temperature, setpoint and HVAC activity histories. |
 | `energy-30-days.sql` | `sensor.cores3_30_day_energy`, state column `through`; 30 completed local days of electricity and gas summaries and chart data. |
 

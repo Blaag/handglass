@@ -62,13 +62,16 @@ struct Plot {
   }
 
   template<size_t N> void draw(Display &d, const Series<N> &values, Color color, bool dashed = false,
-                               size_t begin = 0, size_t end = N, bool bold = false) const {
+                               size_t begin = 0, size_t end = N, bool bold = false, bool stepped = false) const {
     int px = -1, py = 0;
     for (size_t i = begin; i < end; i++) {
       if (!std::isfinite(values[i])) { px = -1; continue; }
       const int nx = x + width * (i - begin) / (end - begin - 1), ny = row(values[i]);
       if (px < 0) d.draw_pixel_at(nx, ny, color);
-      else if (!dashed) {
+      else if (stepped) {
+        d.line(px, py, nx, py, color);
+        d.line(nx, py, nx, ny, color);
+      } else if (!dashed) {
         d.line(px, py, nx, ny, color);
         if (bold && py < y + height && ny < y + height) d.line(px, py + 1, nx, ny + 1, color);
       } else {
@@ -85,8 +88,8 @@ struct Plot {
   }
 
   template<size_t N> void trace(Display &d, const Series<N> &values, float progress, bool bold = false, Color settled = gold,
-                                bool dashed = false, int begin = 0, int end = N) const {
-    if (progress >= 1.f) { draw(d, values, settled, dashed, begin, end, bold); return; }
+                                bool dashed = false, int begin = 0, int end = N, bool stepped = false) const {
+    if (progress >= 1.f) { draw(d, values, settled, dashed, begin, end, bold, stepped); return; }
     if (progress <= 0.f || end - begin < 2) return;
     int last = end - 1;
     while (last >= begin && !std::isfinite(values[last])) --last;
@@ -95,6 +98,11 @@ struct Plot {
     const auto column = [&](float i) { return x + static_cast<int>(width * (i - begin) / (end - begin - 1)); };
     const auto tint = plotter_ink(settled);
     const auto segment = [&](int x0, int y0, int x1, int y1) {
+      if (stepped) {
+        d.line(x0, y0, x1, y0, tint);
+        d.line(x1, y0, x1, y1, tint);
+        return;
+      }
       if (!dashed) {
         d.line(x0, y0, x1, y1, tint);
         if (bold && y0 < y+height && y1 < y+height) d.line(x0,y0+1,x1,y1+1,tint);
@@ -120,7 +128,7 @@ struct Plot {
     float value = values[whole];
     if (part > 0) {
       if (whole >= last || !std::isfinite(values[whole+1])) return;
-      value += part * (values[whole+1] - value);
+      if (!stepped) value += part * (values[whole+1] - value);
       segment(column(whole),row(values[whole]),column(head),row(value));
     }
     d.filled_circle(column(head), row(value), 2, plotter_head_color);
@@ -403,10 +411,69 @@ inline void battery_row(Display &d, BaseFont *f, BaseFont *big, int y, const cha
   d.print(304, y + 3, big, tint, TextAlign::TOP_RIGHT, reading(soc, "%", 0).c_str());
 }
 
+inline void battery_detail_chart(Display &d, BaseFont *f, int tab, const Series<samples> &soc,
+                                 const BatteryFlowHistory &flows, float progress) {
+  const bool powerwall = tab == 1, bluetti = tab == 2;
+  const auto &primary = powerwall ? flows.powerwall_kw : bluetti ? flows.bluetti_ac_in : flows.car_miles;
+  float soc_lo = 100, soc_hi = 0, flow_lo = INFINITY, flow_hi = -INFINITY;
+  extend(soc, soc_lo, soc_hi);
+  extend(primary, flow_lo, flow_hi);
+  if (bluetti) extend(flows.bluetti_ac_out, flow_lo, flow_hi);
+  const bool have_soc = soc_lo <= soc_hi, have_flow = flow_lo <= flow_hi;
+  const float floor = have_soc ? std::clamp(std::floor(soc_lo / 10) * 10, 0.f, 80.f) : 0;
+  const float ceiling = have_soc ? std::max(floor + 20, std::ceil(soc_hi / 10) * 10) : 100;
+  const float magnitude = have_flow ? std::max(std::abs(flow_lo), std::abs(flow_hi)) : 0;
+  const float step = powerwall ? (magnitude <= 2 ? 1 : 2) : bluetti ? (magnitude <= 200 ? 50 : 200) : (magnitude <= 20 ? 5 : 20);
+  const float limit = std::max(step, std::ceil(magnitude / step) * step);
+  const Plot level{41, 115, 230, 85, floor, ceiling};
+  const Plot flow{level.x, level.y, level.width, level.height, powerwall ? -limit : 0, limit};
+  const int right = level.x + level.width;
+  rounded(d, level.x-4, level.y-4, level.width+9, level.height+9, panel, grid, 5);
+  d.print(33, 94, f, gold, TextAlign::TOP_RIGHT, "%");
+  d.print(279, 94, f, blue, powerwall ? "kW" : bluetti ? "W" : "mi");
+  for (int tick = 0; tick <= 2; ++tick) {
+    const int y = level.y + level.height * tick / 2;
+    d.line(level.x, y, right, y, grid);
+    if (have_soc) d.printf(33, y-7, f, gold, TextAlign::TOP_RIGHT, "%.0f", ceiling - (ceiling-floor)*tick/2);
+    if (have_flow) {
+      const float value = limit - (limit-flow.low)*tick/2;
+      if (powerwall && value != 0) d.printf(279, y-7, f, value < 0 ? blue : green, "%+.0f", value);
+      else d.printf(279, y-7, f, blue, "%g", value);
+    }
+  }
+  if (powerwall && have_flow) {
+    auto charge = primary, discharge = primary;
+    for (size_t i = 0; i < primary.size(); ++i) {
+      if (!std::isfinite(primary[i])) continue;
+      charge[i] = std::min(0.f, primary[i]);
+      discharge[i] = std::max(0.f, primary[i]);
+    }
+    flow.trace(d, discharge, progress, false, green);
+    flow.trace(d, charge, progress, false, blue, true);
+  } else if (bluetti) {
+    flow.trace(d, flows.bluetti_ac_out, progress, false, green);
+    flow.trace(d, primary, progress, false, blue, true);
+  } else {
+    flow.trace(d, primary, progress, false, blue, false, 0, samples, true);
+  }
+  level.trace(d, soc, progress, true, gold);
+  if (!have_soc && !have_flow) d.print(160, 155, f, muted, TextAlign::CENTER, "History unavailable");
+  else if (!have_flow) d.print(160, 94, f, muted, TextAlign::TOP_CENTER, powerwall || bluetti ? "No power history" : "No mileage history");
+  else if (!have_soc) d.print(160, 94, f, muted, TextAlign::TOP_CENTER, "No charge history");
+  d.print(level.x, 205, f, muted, "24h ago");
+  d.print(right, 205, f, muted, TextAlign::TOP_RIGHT, "Latest");
+  d.print(16, 222, f, gold, "Charge %");
+  if (powerwall || bluetti) {
+    d.print(101, 222, f, blue, powerwall ? "-- Charging" : "-- AC in");
+    d.print(216, 222, f, green, powerwall ? "Discharging" : "AC out");
+  } else d.print(101, 222, f, blue, "Miles driven");
+}
+
 inline void batteries(Display &d, BaseFont *f, BaseFont *big, int tab, float power_soc, float power, float reserve,
-                      float blu_soc, float input, float output, bool stale, float runtime, float car_soc, float range,
+                      float blu_soc, float input, float output, float ac_input, float ac_output, bool stale, float runtime, float car_soc, float range,
                       float miles, bool cached_range, const Series<samples> &powerwall_history,
-                      const Series<samples> &bluetti_history, const Series<samples> &car_history, float plot_progress = 1.f) {
+                      const Series<samples> &bluetti_history, const Series<samples> &car_history,
+                      const BatteryFlowHistory &flows, float plot_progress = 1.f) {
   const auto detail = [](float value, bool watts) -> std::string {
     if (!std::isfinite(value)) return "Rate unavailable";
     if (std::abs(value) < (watts ? 25.f : 0.05f)) return "Idle";
@@ -437,15 +504,9 @@ inline void batteries(Display &d, BaseFont *f, BaseFont *big, int tab, float pow
   d.print(12, 33, big, color, reading(soc,"%",0).c_str());
   d.print(306, 44, f, color, TextAlign::TOP_RIGHT, (tab == 1 ? pw_detail : tab == 2 ? bluetti : "Last reported charge").c_str());
   if (tab == 1) d.printf(12, 71, f, muted, "Backup reserve %s", reading(reserve,"%",0).c_str());
-  else if (tab == 2) d.printf(12, 71, f, muted, "Input %s  |  Output %s", reading(stale ? NAN : input," W",0).c_str(), reading(stale ? NAN : output," W",0).c_str());
+  else if (tab == 2) d.printf(12, 71, f, muted, "AC in %s  |  AC out %s", reading(stale ? NAN : ac_input," W",0).c_str(), reading(stale ? NAN : ac_output," W",0).c_str());
   else d.print(12, 71, f, muted, car.c_str());
-  d.print(12, 98, f, muted, "Charge history");
-  battery_trace(d, history, 12, 115, 296, 92, color, plot_progress);
-  if (std::none_of(history.begin(), history.end(), [](float v) { return std::isfinite(v); })) {
-    d.print(160, 161, f, muted, TextAlign::CENTER, "History unavailable");
-  }
-  d.print(12, 212, f, muted, "24h ago");
-  d.print(308, 212, f, muted, TextAlign::TOP_RIGHT, "Now");
+  battery_detail_chart(d, f, tab, history, flows, plot_progress);
 }
 
 enum class Hold { Unknown, Temporary, Permanent };
@@ -776,7 +837,17 @@ inline void demo(Display &d, BaseFont *f, BaseFont *big, int page, int tab, floa
       return values;
     };
     static const auto power = example(5), bluetti = example(33), car = example(44);
-    batteries(d, f, big, tab, 74, -2.45f, 20, 58, 0, 151, false, 226, 67, 209.9f, 13.2f, false, power, bluetti, car, plot_progress);
+    static const auto flows = [] {
+      BatteryFlowHistory result;
+      for (int i = 0; i < samples; ++i) {
+        result.powerwall_kw[i] = i > 76 ? -2.45f : i > 44 && i < 65 ? -3.f + std::sin(i*.6f) : .9f + std::sin(i*.19f)*.8f;
+        result.bluetti_ac_in[i] = i < 37 || (i > 59 && i < 73) ? 310.f + 135.f * std::sin(i*.48f) : 0;
+        result.bluetti_ac_out[i] = 145 + 55 * std::sin(i * .41f);
+        result.car_miles[i] = i < 28 ? 0 : i < 38 ? (i-28)*1.8f : i < 72 ? 18 : 18 + std::min(i-72,12)*1.1f;
+      }
+      return result;
+    }();
+    batteries(d, f, big, tab, 74, -2.45f, 20, 58, 0, 151, 0, 151, false, 226, 67, 209.9f, 13.2f, false, power, bluetti, car, flows, plot_progress);
   } else {
     static const auto trace = [](bool upstairs) {
       ThermostatTrace result;

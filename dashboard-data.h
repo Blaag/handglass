@@ -27,15 +27,19 @@ inline int hex_value(char c) {
   return -1;
 }
 
-template<size_t N> void decode(const std::string &packet, Series<N> &dest, float mul, float offset, size_t start = 0) {
-  if (packet.size() != start + N * 2) {
+template<size_t N, size_t Digits = 2> void decode(const std::string &packet, Series<N> &dest, float mul, float offset, size_t start = 0) {
+  if (packet.size() != start + N * Digits) {
     dest.fill(NAN);
     return;
   }
   for (size_t i = 0; i < N; i++) {
-    const int hi = hex_value(packet[start + 2 * i]), lo = hex_value(packet[start + 2 * i + 1]);
-    const int value = hi * 16 + lo;
-    dest[i] = hi < 0 || lo < 0 || value == 255 ? NAN : value * mul + offset;
+    int value = 0;
+    for (size_t digit = 0; digit < Digits; ++digit) {
+      const int nibble = hex_value(packet[start + Digits * i + digit]);
+      if (nibble < 0) { value = -1; break; }
+      value = value * 16 + nibble;
+    }
+    dest[i] = value < 0 || value == (1 << (4 * Digits)) - 1 ? NAN : value * mul + offset;
   }
 }
 
@@ -52,10 +56,16 @@ inline ThermostatTrace downstairs_history, upstairs_history;
 
 inline int date_key(const ESPTime &t) { return t.year * 10000 + t.month * 100 + t.day_of_month; }
 
+struct BatteryFlowHistory {
+  Series<samples> powerwall_kw = missing<samples>(), bluetti_ac_in = missing<samples>(),
+      bluetti_ac_out = missing<samples>(), car_miles = missing<samples>();
+};
+
 struct Dashboard {
   Series<samples> grid = missing<samples>(), solar = missing<samples>();
   Series<samples> house = missing<samples>();
   Series<samples> powerwall_battery = missing<samples>(), bluetti_battery = missing<samples>(), car_battery = missing<samples>();
+  BatteryFlowHistory battery_flows;
   time_t solar_day = 0, house_at = 0;
   bool seen_hub = false;
   uint32_t last_hub = 0;
