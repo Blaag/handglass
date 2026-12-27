@@ -1,0 +1,508 @@
+# Hardware settings adapted from M5Stack's CoreS3 Base BSP (see README).
+esphome:
+  on_boot:
+    priority: 600
+    then:
+      - lambda: |-
+          // Match M5Unified: set the 4.2 V target before switching TS to the board's bus input.
+          const auto *flag = id(pmu)->find_flag("ts_external_input");
+          if (!id(pmu)->set_charge_voltage(4200) || !flag || !id(pmu)->write_flag(*flag, true))
+            ESP_LOGW("cores3.pmu", "Could not apply the CoreS3 charging defaults");
+      - bm8563.read_time:
+
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+
+psram:
+  mode: quad
+  speed: 80MHz
+
+external_components:
+  - source: github://m5stack/esphome@3572bd643f878f66697fac75a12318a37d3cc2cf
+    components: [axp_base, axp2101]
+  - source: github://m5stack/esphome@e089874e737a3450c63f8a9ea9349a00c8d6022a
+    components: [aw9523b]
+
+i2c:
+  id: internal_bus
+  sda: GPIO12
+  scl: GPIO11
+  frequency: 400kHz
+
+spi:
+  clk_pin: GPIO36
+  mosi_pin: GPIO37
+
+axp2101:
+  id: pmu
+  i2c_id: internal_bus
+  update_interval: 30s
+
+aw9523b:
+  id: io_expander
+  i2c_id: internal_bus
+  p0_drive_mode: PUSH_PULL
+  interrupt_pin: GPIO21
+
+switch:
+  - platform: gpio
+    id: battery_boost
+    internal: true
+    pin:
+      aw9523b_id: io_expander
+      number: 15  # P1_7: SY7088 BOOST_EN, as initialized by M5Unified.
+    restore_mode: ALWAYS_ON
+
+output:
+  - platform: axp2101
+    id: backlight_output
+    rail: DLDO1
+    min_voltage: 2600
+    max_voltage: 3300
+
+light:
+  - platform: monochromatic
+    id: lcd_backlight
+    internal: true
+    output: backlight_output
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+time:
+  - platform: bm8563
+    id: rtc
+    i2c_id: internal_bus
+    update_interval: never
+    timezone: ${timezone}
+  - platform: homeassistant
+    timezone: ${timezone}
+    on_time_sync:
+      - bm8563.write_time:
+
+motion:
+  - platform: bmi270
+    id: imu
+    i2c_id: internal_bus
+    address: 0x69
+    update_interval: 50ms
+    accelerometer_range: 4G
+    accelerometer_odr: 100HZ
+    gyroscope_range: 1000DPS
+    gyroscope_odr: 200HZ
+
+sensor:
+  - platform: axp2101
+    battery_level:
+      id: handheld_battery
+      name: Handheld battery
+    battery_voltage:
+      name: Handheld battery voltage
+  - platform: motion
+    type: roll
+    id: handheld_roll
+    internal: true
+  - platform: motion
+    type: pitch
+    id: handheld_pitch
+    internal: true
+
+binary_sensor:
+  - platform: axp2101
+    battery_charging:
+      id: handheld_charging
+      name: Handheld charging
+    vbus_good:
+      id: usb_power
+      internal: true
+
+event:
+  - platform: motion
+    name: Handheld shake
+    internal: true
+    threshold: 0.85
+    cooldown: 1200ms
+    on_event:
+      - lambda: |-
+          if (!${enable_motion}) return;
+          id(page) = 3;
+          id(tab) = 0;
+          id(tilt_armed) = false;
+          id(wake_display).execute();
+
+font:
+  - file: 'gfonts://Roboto'
+    id: regular
+    size: 14
+  - file: 'gfonts://Roboto'
+    id: large
+    size: 27
+  - file: 'https://raw.githubusercontent.com/google/fonts/7b6724ac7ececc713e9ba93af309f7520c9a80a3/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf'
+    id: xcel_dots
+    size: 13
+    bpp: 1
+    glyphs: '⠁⠂⠄⡀'
+  - file: 'gfonts://JetBrains Mono'
+    id: terminal_text
+    size: 10
+  - file: 'https://raw.githubusercontent.com/google/fonts/7b6724ac7ececc713e9ba93af309f7520c9a80a3/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf'
+    id: terminal_braille
+    size: 9
+    bpp: 1
+    glyphs:
+      - '⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏'
+      - '⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟'
+      - '⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯'
+      - '⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿'
+      - '⡀⡁⡂⡃⡄⡅⡆⡇⡈⡉⡊⡋⡌⡍⡎⡏'
+      - '⡐⡑⡒⡓⡔⡕⡖⡗⡘⡙⡚⡛⡜⡝⡞⡟'
+      - '⡠⡡⡢⡣⡤⡥⡦⡧⡨⡩⡪⡫⡬⡭⡮⡯'
+      - '⡰⡱⡲⡳⡴⡵⡶⡷⡸⡹⡺⡻⡼⡽⡾⡿'
+      - '⢀⢁⢂⢃⢄⢅⢆⢇⢈⢉⢊⢋⢌⢍⢎⢏'
+      - '⢐⢑⢒⢓⢔⢕⢖⢗⢘⢙⢚⢛⢜⢝⢞⢟'
+      - '⢠⢡⢢⢣⢤⢥⢦⢧⢨⢩⢪⢫⢬⢭⢮⢯'
+      - '⢰⢱⢲⢳⢴⢵⢶⢷⢸⢹⢺⢻⢼⢽⢾⢿'
+      - '⣀⣁⣂⣃⣄⣅⣆⣇⣈⣉⣊⣋⣌⣍⣎⣏'
+      - '⣐⣑⣒⣓⣔⣕⣖⣗⣘⣙⣚⣛⣜⣝⣞⣟'
+      - '⣠⣡⣢⣣⣤⣥⣦⣧⣨⣩⣪⣫⣬⣭⣮⣯'
+      - '⣰⣱⣲⣳⣴⣵⣶⣷⣸⣹⣺⣻⣼⣽⣾⣿'
+
+display:
+  - platform: mipi_spi
+    id: lcd
+    model: M5CORE
+    dc_pin: GPIO35
+    reset_pin:
+      aw9523b_id: io_expander
+      number: 9
+    cs_pin:
+      number: GPIO3
+      ignore_strapping_warning: true
+    data_rate: 40MHz
+    invert_colors: true
+    auto_clear_enabled: false
+    update_interval: never
+    lambda: |-
+      using namespace pocket;
+      const bool online = id(hub).is_connected_with_state_subscription();
+      auto now = id(rtc).now();
+      if (online) { dashboard.seen_hub = true; dashboard.last_hub = millis(); }
+      const bool preview = !online && (dashboard.seen_hub ? millis() - dashboard.last_hub > 30000 : millis() > 8000);
+      float plot_progress = 1.f;
+      const auto draw_page = [&](Display &canvas, int screen_index, int tab_index, int text_ms, BaseFont *regular_font, BaseFont *large_font) {
+      pocket::RevealFont text_small(regular_font, text_ms), text_large(large_font, text_ms);
+      auto *small = &text_small;
+      auto *font_large = &text_large;
+      if (dashboard_motion.preview) {
+        frame(canvas, regular_font, 0, 0, true, true, 82, now);
+        demo(canvas, regular_font, large_font, 0, 0);
+        return;
+      }
+      frame(canvas, small, screen_index, tab_index, online, preview, id(handheld_battery).state, now,
+            id(settings_open), settings_page_open);
+      if (id(settings_open)) {
+        if (settings_page_open == SettingsPage::Battery) device_battery_page(canvas, small, font_large, device_battery_estimate,
+            id(handheld_battery).state, id(usb_power).state, id(handheld_charging).state);
+        else if (settings_page_open == SettingsPage::Effects) effects_settings(canvas, small, settings_draft);
+        else if (settings_page_open == SettingsPage::Style) display_style_settings(canvas, small, settings_draft);
+        else settings_page(canvas, small, settings_draft);
+        return;
+      }
+      if (screen_index == 0 && tab_index) {
+        if (tab_index == 1) draw_xcel_live(canvas, small, font_large, id(xcel_dots), online, preview, plot_progress);
+        else if (tab_index == 2) energy30_screen(canvas, small, font_large, preview ? demo_energy30() : energy30, plot_progress);
+        else gas30_screen(canvas, small, font_large, preview ? demo_gas30() : gas30, plot_progress);
+        return;
+      }
+      if (preview) {
+        demo(canvas, small, font_large, screen_index, tab_index, plot_progress);
+      } else {
+        const int day = now.is_valid() ? date_key(now) : 0;
+        switch (screen_index) {
+          case 0: {
+            const auto today = now.is_valid() ? now.strftime("%Y-%m-%d") : "";
+            const bool date_matches = !today.empty() && id(solar_reset).state.substr(0, 10) == today;
+            const bool house_today_valid = !today.empty() && id(house_reset).state.substr(0, 10) == today;
+            const bool house_history_valid = dashboard.house_at > 0 && (!now.is_valid() ||
+                (now.timestamp >= dashboard.house_at && now.timestamp - dashboard.house_at <= 900));
+            const bool have_actual = dashboard.solar_day > 0 && date_key(ESPTime::from_epoch_local(dashboard.solar_day)) == day;
+            const bool have_model = day != 0 && pocket::forecast.solar_day == day;
+            home(canvas, small, font_large, id(grid_demand).state, (id(grid_peak).state + id(grid_offpeak).state) / 1000.f,
+                id(solar_power).state, date_matches ? id(solar_today).state : NAN, have_model ? pocket::forecast.kwh : NAN,
+                id(house_load).state, house_today_valid ? id(house_today).state : NAN,
+                dashboard.grid, have_actual ? dashboard.solar : missing<samples>(),
+                have_model ? pocket::forecast.solar : missing<hours>(), house_history_valid ? dashboard.house : missing<samples>(), plot_progress);
+            break;
+          }
+          case 1: {
+            if (tab_index) {
+              five_day_weather(canvas, small, daily_weather, day > 0 && daily_weather.issued == day, plot_progress);
+              break;
+            }
+            const bool hourly = day != 0 && pocket::forecast.weather_day == day;
+            const bool have_air = day != 0 && pocket::forecast.air_day == day;
+            const auto condition_now = id(conditions).state == "sunny" && id(sun_phase).state == "below_horizon" ?
+                std::string("clear-night") : id(conditions).state;
+            weather(canvas, small, font_large, condition_now, id(weather_temp).state, id(weather_wind).state,
+                have_air ? pocket::forecast.air[now.hour] : NAN,
+                hourly ? pocket::forecast.temperature : missing<hours>(), hourly ? pocket::forecast.wind : missing<hours>(),
+                hourly ? pocket::forecast.gust : missing<hours>(), plot_progress);
+            break;
+          }
+          case 2: {
+            const bool stale = !online || !std::isfinite(id(ac180_age).state) || id(ac180_age).state < -15 || id(ac180_age).state > 180;
+            const bool cached = !std::isfinite(id(car_range).state);
+            batteries(canvas, small, font_large, tab_index, id(powerwall_soc).state, online ? id(powerwall_power).state : NAN, id(powerwall_reserve).state,
+                id(ac180_soc).state, id(ac180_ac_in).state + id(ac180_dc_in).state,
+                id(ac180_out).state + id(ac180_dc_out).state, stale,
+                id(ac180_runtime).state, id(car_soc).state, cached ? id(cached_range).state : id(car_range).state, id(car_miles).state, cached,
+                dashboard.powerwall_battery, dashboard.bluetti_battery, dashboard.car_battery, plot_progress);
+            break;
+          }
+          default: {
+            const auto step = [](float v) { return std::isfinite(v) && v > 0 ? v : 1.f; };
+            const Zone down{id(down_temp).state, id(down_target).state, id(down_min).state, id(down_max).state,
+                step(id(down_step).state), id(down_mode).state, id(down_action).state,
+                hold_kind(id(down_preset).state, id(down_hold).state)};
+            const Zone up{id(up_temp).state, id(up_target).state, id(up_min).state, id(up_max).state, step(id(up_step).state),
+                id(up_mode).state, id(up_running).has_state() ? (!id(up_running).state ? "idle" :
+                id(up_activity).state.empty() || id(up_activity).state == "unavailable" ? "running" : id(up_activity).state) : ""};
+             if (!tab_index) thermostat_overview(canvas, small, font_large, down, up, downstairs_history, upstairs_history, plot_progress);
+            else if (tab_index < 3) thermostat_control(canvas, small, font_large, tab_index == 1 ? down : up, online && ${enable_thermostat_control});
+             else thermostat_expanded(canvas, small, font_large, tab_index == 3 ? down : up, tab_index == 3 ? downstairs_history : upstairs_history, plot_progress);
+            break;
+          }
+        }
+      }
+      if (${enable_assist} && screen_index == 3 && tab_index > 0 && tab_index < 3) {
+        const char *label = id(assist_status).empty() ? "Ask" : id(assist_status).c_str();
+        key(canvas, small, 215, 212, 94, 25, label, online);
+      }
+      };
+      const auto style = id(settings_open) ? settings_draft.style : Settings::unpack(id(saved_settings)).style;
+      const auto render = [&](Display &canvas, int page, int tab, int text_ms) {
+        if (style != DisplayStyle::Dashboard && terminal_canvas.ready(bg, panel, style)) {
+          TerminalGridFont mono(terminal_canvas);
+          draw_page(terminal_canvas, page, tab, -1, &mono, &mono);
+          terminal_canvas.show(canvas, id(terminal_text), id(terminal_braille), text_ms);
+        } else {
+          draw_page(canvas, page, tab, text_ms, id(regular), id(large));
+        }
+      };
+      if (pocket::screen_effects.running()) {
+        if (pocket::screen_effects.draw(it, bg, panel, render, style, id(terminal_text), id(terminal_braille))) return;
+        if (dashboard_motion.preview) {
+          dashboard_motion.preview = false;
+          pocket::terminal_reveal.start(false);
+        } else {
+          const auto prefs = pocket::Settings::unpack(id(saved_settings));
+          pocket::terminal_reveal.start(prefs.terminal_reveal, style != DisplayStyle::Dashboard);
+          dashboard_motion.open_plot(prefs.plotter, prefs.terminal_reveal, id(page), id(tab));
+        }
+      }
+      const bool was_animating = pocket::terminal_reveal.pending || dashboard_motion.plot || dashboard_motion.wake;
+      const int text_ms = pocket::terminal_reveal.frame();
+      plot_progress = dashboard_motion.plot_frame();
+      const float wake = dashboard_motion.wake_frame();
+      if (was_animating && pocket::screen_effects.capture_reveal(it, [&](Display &canvas) {
+            render(canvas, id(page), id(tab), text_ms);
+          })) {
+        pocket::screen_effects.wake_light(wake);
+        return;
+      }
+      pocket::screen_effects.reset_reveal();
+      render(it, id(page), id(tab), text_ms);
+
+touchscreen:
+  - platform: ft63x6
+    id: touch_panel
+    display: lcd
+    i2c_id: internal_bus
+    reset_pin:
+      aw9523b_id: io_expander
+      number: 0
+    calibration:
+      x_min: 0
+      x_max: 320
+      y_min: 0
+      y_max: 240
+    on_touch:
+      - lambda: |-
+          pocket::gesture.begin(touch.id, touch.x, touch.y, !id(lit));
+          if (touches.size() > 1) pocket::gesture.cancel();
+          id(last_interaction) = millis();
+          if (!id(lit)) {
+            id(wake_display).execute();
+          }
+    on_update:
+      - lambda: |-
+          if (touches.size() > 1) pocket::gesture.cancel();
+          for (const auto &touch : touches) pocket::gesture.update(touch.id, touch.x, touch.y);
+    on_release:
+      - lambda: |-
+          const auto touch = pocket::gesture;
+          pocket::gesture.clear();
+          if (touch.id < 0 || touch.ignored || !id(lit)) return;
+          id(last_interaction) = millis();
+          const int dx = touch.end_x - touch.start_x, dy = touch.end_y - touch.start_y;
+          const int ax = std::abs(dx), ay = std::abs(dy);
+          if (id(settings_open)) {
+            if (touch.travel > 13) return;
+            auto &prefs = pocket::settings_draft;
+            if (pocket::dashboard_motion.preview) {
+              pocket::screen_effects.cancel();
+              pocket::dashboard_motion.preview = false;
+              id(lcd).update();
+              return;
+            }
+            if (pocket::settings_page_open == pocket::SettingsPage::Battery) {
+              if (touch.start_x >= 10 && touch.end_x >= 10 && touch.start_x < 311 && touch.end_x < 311 &&
+                  touch.start_y >= 190 && touch.end_y >= 190 && touch.start_y < 229 && touch.end_y < 229) {
+                pocket::settings_page_open = pocket::SettingsPage::Main;
+                id(lcd).update();
+              }
+              return;
+            }
+            if (pocket::settings_page_open == pocket::SettingsPage::Effects) {
+              const int hit = pocket::effects_button(touch.end_x, touch.end_y);
+              if (!hit || hit != pocket::effects_button(touch.start_x, touch.start_y)) return;
+              if (hit <= 4) prefs.clear = static_cast<pocket::ClearMode>(hit - 1);
+              else if ((hit == 5 || hit == 6) && prefs.clear == pocket::ClearMode::Fixed) {
+                 const int count = pocket::effect_count(prefs.style);
+                 prefs.fixed = (std::min(prefs.fixed, count-1) + (hit == 6 ? 1 : count - 1)) % count;
+               } else if (hit == 7) prefs.terminal_reveal = !prefs.terminal_reveal;
+               else if (hit == 8) pocket::settings_page_open = pocket::SettingsPage::Main;
+               else if (hit == 9) prefs.plotter = !prefs.plotter;
+               else if (hit == 10) prefs.wake = !prefs.wake;
+               else if (hit == 11) {
+                 pocket::dashboard_motion.preview = true;
+                 pocket::screen_effects.start(0, 0, -1, prefs.clear == pocket::ClearMode::Off ? pocket::ClearMode::Fixed : prefs.clear,
+                     prefs.fixed, prefs.style);
+               }
+              id(lcd).update();
+              return;
+            }
+            if (pocket::settings_page_open == pocket::SettingsPage::Style) {
+              const int hit = pocket::display_style_button(touch.end_x, touch.end_y);
+              if (hit < 0 || hit != pocket::display_style_button(touch.start_x, touch.start_y)) return;
+              if (hit < 4) prefs.style = static_cast<pocket::DisplayStyle>(hit);
+              else pocket::settings_page_open = pocket::SettingsPage::Main;
+              id(lcd).update();
+              return;
+            }
+            const int hit = pocket::settings_button(touch.end_x, touch.end_y);
+            if (!hit || hit != pocket::settings_button(touch.start_x, touch.start_y)) return;
+            const int direction = hit > 0 ? 1 : -1;
+            switch (std::abs(hit)) {
+              case 1: prefs.usb = std::clamp(prefs.usb + direction * 5, 10, 100); break;
+              case 2: prefs.battery = std::clamp(prefs.battery + direction * 5, 10, 100); break;
+              case 3: {
+                static constexpr int times[] = {15, 30, 60, 0};
+                const auto i = std::find(times, times + 4, prefs.timeout) - times;
+                prefs.timeout = times[std::clamp<int>(i + direction, 0, 3)];
+                break;
+              }
+              case 7:
+                id(saved_settings) = prefs.pack();
+                id(settings_open) = false;
+                break;
+              case 8: pocket::settings_page_open = pocket::SettingsPage::Style; break;
+              case 10: pocket::settings_page_open = pocket::SettingsPage::Battery; break;
+              case 11: pocket::settings_page_open = pocket::SettingsPage::Effects; break;
+            }
+            id(wake_display).execute();
+            return;
+          }
+          const auto settings_area = [](int x, int y) { return x >= 230 && y < 36; };
+          if (touch.travel <= 13 && settings_area(touch.start_x, touch.start_y) && settings_area(touch.end_x, touch.end_y)) {
+            pocket::screen_effects.cancel();
+            pocket::terminal_reveal.start(false);
+            pocket::dashboard_motion.plot = false;
+            pocket::settings_draft = pocket::Settings::unpack(id(saved_settings));
+            pocket::settings_page_open = pocket::SettingsPage::Main;
+            id(settings_open) = true;
+            id(lcd).update();
+            return;
+          }
+          const auto animate = [&](int direction) {
+            pocket::dashboard_motion.plot = false;
+            if (pocket::screen_effects.running() || pocket::terminal_reveal.pending) {
+              pocket::screen_effects.cancel();
+              pocket::terminal_reveal.start(false);
+              return false;
+            } else {
+              const auto prefs = pocket::Settings::unpack(id(saved_settings));
+              if (prefs.clear != pocket::ClearMode::Off) pocket::screen_effects.start(id(page), id(tab), direction, prefs.clear, prefs.fixed, prefs.style);
+              else pocket::terminal_reveal.start(prefs.terminal_reveal, prefs.style != pocket::DisplayStyle::Dashboard);
+              return !pocket::screen_effects.running();
+            }
+          };
+          const auto open_plot = [&] {
+            const auto prefs = pocket::Settings::unpack(id(saved_settings));
+            pocket::dashboard_motion.open_plot(prefs.plotter, prefs.terminal_reveal, id(page), id(tab));
+          };
+          if (ax >= 46 && 2 * ax >= 3 * ay) {
+            const bool draw_now = animate(dx < 0 ? -1 : 1);
+            id(page) = (id(page) + (dx < 0 ? 1 : 3)) % 4;
+            id(tab) = 0;
+            if (draw_now) open_plot();
+          } else if (ay >= 42 && 2 * ay >= 3 * ax) {
+            const int last_tab = id(page) == 3 ? 4 : id(page) == 1 ? 1 : 3;
+            const int destination = std::clamp(id(tab) + (dy < 0 ? 1 : -1), 0, last_tab);
+            if (id(tab) != destination) {
+              const bool draw_now = animate(dy < 0 ? -1 : 1);
+              id(tab) = destination;
+              if (draw_now) open_plot();
+            }
+          } else if (touch.travel <= 13 && id(tab) == 0 && (id(page) == 2 || id(page) == 3)) {
+            const auto graph_tab = [&](int x, int y) {
+              if (id(page) == 2) {
+                // The whole battery row is a generous tap target, including its graph.
+                if (x < 8 || x >= 312 || y < 34 || y >= 229 || (y - 34) % 68 >= 59) return 0;
+                return (y - 34) / 68 + 1;
+              }
+              if (x < 150 || x >= 312) return 0;
+              return y >= 32 && y < 115 ? 3 : y >= 122 && y < 205 ? 4 : 0;
+            };
+            const int destination = graph_tab(touch.end_x, touch.end_y);
+            if (destination && destination == graph_tab(touch.start_x, touch.start_y)) {
+              const bool draw_now = animate(-1);
+              id(tab) = destination;
+              if (draw_now) open_plot();
+            }
+          } else if (touch.travel <= 13 && id(page) == 3 && id(tab) > 0 && id(tab) < 3) {
+            if (pocket::screen_effects.running() || pocket::terminal_reveal.pending) return;
+            if (${enable_assist} && touch.start_x >= 215 && touch.start_y >= 212 && touch.end_x >= 215 && touch.end_y >= 212) {
+              id(ask_assist).execute();
+              return;
+            }
+            const auto hit = pocket::thermostat_button(touch.end_x, touch.end_y);
+            if (hit != pocket::ThermostatAction::None && hit == pocket::thermostat_button(touch.start_x, touch.start_y) && ${enable_thermostat_control} &&
+                id(hub).is_connected_with_state_subscription() && millis() - id(last_command) > 1000) {
+              const bool downstairs = id(tab) == 1;
+              const auto &current = downstairs ? id(down_mode).state : id(up_mode).state;
+              const char *entity = downstairs ? "${downstairs_entity}" : "${upstairs_entity}";
+              if (const auto *mode = pocket::requested_mode(hit)) {
+                if (pocket::thermostat_available(current) && current != mode) {
+                  id(last_command) = millis();
+                  id(set_thermostat_mode).execute(entity, mode);
+                }
+                return;
+              }
+              const float raw_step = downstairs ? id(down_step).state : id(up_step).state;
+              const pocket::Zone zone{NAN, downstairs ? id(down_target).state : id(up_target).state,
+                  downstairs ? id(down_min).state : id(up_min).state, downstairs ? id(down_max).state : id(up_max).state,
+                  std::isfinite(raw_step) && raw_step > 0 ? raw_step : 1.f,
+                  current, ""};
+              const float target = pocket::adjusted(zone, hit == pocket::ThermostatAction::Raise ? 1 : -1);
+              if (std::isfinite(target)) {
+                id(last_command) = millis();
+                id(set_target).execute(entity, target);
+              }
+            }
+          }
+          id(lcd).update();
+          pocket::screen_effects.flush_reveal(*id(lcd));

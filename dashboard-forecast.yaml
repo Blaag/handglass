@@ -1,0 +1,58 @@
+http_request:
+  timeout: 4s
+
+script:
+  - id: refresh_forecast
+    mode: single
+    then:
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - lambda: return id(rtc).now().is_valid();
+          then:
+            - http_request.get:
+                url: https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&hourly=temperature_2m,wind_speed_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=GMT&timeformat=unixtime&past_days=1&forecast_days=2
+                capture_response: true
+                max_response_buffer_size: 7000
+                on_response:
+                  - lambda: |-
+                      if (response->status_code != 200) return;
+                      const auto now = id(rtc).now();
+                      json::parse_json(body, [&](JsonObject root) { return pocket::forecast.read_weather(root, now); });
+            - delay: 250ms
+            - http_request.get:
+                url: https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${latitude}&longitude=${longitude}&hourly=us_aqi&timezone=GMT&timeformat=unixtime&past_days=1&forecast_days=2
+                capture_response: true
+                max_response_buffer_size: 4500
+                on_response:
+                  - lambda: |-
+                      if (response->status_code != 200) return;
+                      const auto now = id(rtc).now();
+                      json::parse_json(body, [&](JsonObject root) { return pocket::forecast.read_air(root, now); });
+            - delay: 250ms
+            - lambda: pocket::forecast.east_day = 0;
+            - http_request.get:
+                url: https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&tilt=${solar_tilt}&azimuth=-90&hourly=global_tilted_irradiance&models=gfs_seamless&timezone=GMT&timeformat=unixtime&past_days=1&forecast_days=2
+                capture_response: true
+                max_response_buffer_size: 4500
+                on_response:
+                  - lambda: |-
+                      if (response->status_code != 200) return;
+                      const auto now = id(rtc).now();
+                      json::parse_json(body, [&](JsonObject root) { return pocket::forecast.read_solar(root, now, false, ${solar_east_kw}, ${solar_west_kw}, ${solar_inverter_kw}, ${solar_derate}); });
+            - delay: 250ms
+            - http_request.get:
+                url: https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&tilt=${solar_tilt}&azimuth=90&hourly=global_tilted_irradiance&models=gfs_seamless&timezone=GMT&timeformat=unixtime&past_days=1&forecast_days=2
+                capture_response: true
+                max_response_buffer_size: 4500
+                on_response:
+                  - lambda: |-
+                      if (response->status_code != 200) return;
+                      const auto now = id(rtc).now();
+                      json::parse_json(body, [&](JsonObject root) { return pocket::forecast.read_solar(root, now, true, ${solar_east_kw}, ${solar_west_kw}, ${solar_inverter_kw}, ${solar_derate}); });
+
+interval:
+  - interval: 30min
+    then:
+      - script.execute: refresh_forecast

@@ -1,0 +1,126 @@
+# Optional entry point: the same handheld with tap-to-talk Home Assistant Assist.
+packages:
+  remote: !include handglass.yaml
+
+substitutions:
+  enable_assist: 'true'
+
+external_components:
+  - source: github://m5stack/esphome@3572bd643f878f66697fac75a12318a37d3cc2cf
+    components: [regulator]
+  - source: github://m5stack/esphome@9f293f45c0e64732f21f5f9243c50503e1cd9273
+    components: [aw88298]
+
+regulator:
+  - platform: axp2101
+    axp_id: pmu
+    always_on: true
+    rails:
+      - id: audio_dvdd
+        rail: ALDO1
+        voltage: 1800mV
+      - id: audio_pvdd
+        rail: ALDO2
+        voltage: 3300mV
+
+i2s_audio:
+  id: voice_bus
+  i2s_lrclk_pin: GPIO33
+  i2s_bclk_pin: GPIO34
+  i2s_mclk_pin:
+    number: GPIO0
+    ignore_strapping_warning: true
+
+audio_adc:
+  - platform: es7210
+    i2c_id: internal_bus
+    bits_per_sample: 16bit
+    sample_rate: 16000
+
+audio_dac:
+  - platform: aw88298
+    id: voice_amp
+    i2c_id: internal_bus
+    reset_pin:
+      aw9523b_id: io_expander
+      number: 2
+    initial_volume: 55%
+    boost:
+      voltage: 5.0V
+
+microphone:
+  - platform: i2s_audio
+    id: voice_mic
+    i2s_audio_id: voice_bus
+    i2s_din_pin: GPIO14
+    adc_type: external
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    channel: left
+
+speaker:
+  - platform: i2s_audio
+    id: voice_speaker
+    i2s_audio_id: voice_bus
+    i2s_dout_pin: GPIO13
+    dac_type: external
+    audio_dac: voice_amp
+    sample_rate: 16000
+    bits_per_sample: 16bit
+    channel: mono
+
+voice_assistant:
+  microphone: voice_mic
+  speaker: voice_speaker
+  use_wake_word: false
+  on_listening:
+    - script.execute:
+        id: voice_feedback
+        status: Listening
+  on_intent_start:
+    - script.execute:
+        id: voice_feedback
+        status: Thinking
+  on_tts_stream_start:
+    - script.execute:
+        id: voice_feedback
+        status: Speaking
+  on_idle:
+    - script.execute:
+        id: voice_feedback
+        status: ""
+  on_error:
+    - logger.log:
+        format: "Assist: %s: %s"
+        args: [code.c_str(), message.c_str()]
+
+script:
+  - id: !extend ask_assist
+    then:
+      - if:
+          condition:
+            voice_assistant.connected:
+          then:
+            - if:
+                condition:
+                  voice_assistant.is_running:
+                then:
+                  - voice_assistant.stop:
+                else:
+                  - voice_assistant.start:
+          else:
+            - script.execute:
+                id: voice_feedback
+                status: "No Assist"
+            - delay: 2s
+            - script.execute:
+                id: voice_feedback
+                status: ""
+  - id: voice_feedback
+    parameters:
+      status: string
+    then:
+      - lambda: |-
+          id(assist_status) = status;
+          id(last_interaction) = millis();
+      - component.update: lcd

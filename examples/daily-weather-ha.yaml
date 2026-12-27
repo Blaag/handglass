@@ -1,0 +1,69 @@
+- triggers:
+    - trigger: homeassistant
+      event: start
+    - trigger: event
+      event_type: event_template_reloaded
+    - trigger: time_pattern
+      minutes: '/30'
+  actions:
+    - action: weather.get_forecasts
+      target:
+        entity_id: weather.home
+      data:
+        type: daily
+      response_variable: forecast
+    - action: weather.get_forecasts
+      target:
+        entity_id: weather.home
+      data:
+        type: hourly
+      response_variable: hourly_forecast
+  sensor:
+    - name: CoreS3 Daily Weather
+      unique_id: cores3_daily_weather
+      state: '{{ now().strftime("%Y-%m-%d") }}'
+      attributes:
+        five_days: >-
+          {%- set rows = namespace(days=[]) -%}
+          {%- set entries = (forecast | default({})).get('weather.home', {}).get('forecast', []) -%}
+          {%- set hourlies = (hourly_forecast | default({})).get('weather.home', {}).get('forecast', []) -%}
+          {%- set rising = as_datetime(state_attr('sun.sun','next_rising'), none) -%}
+          {%- set setting = as_datetime(state_attr('sun.sun','next_setting'), none) -%}
+          {%- set first_light = as_local(rising).strftime('%H:%M') if rising is not none else '08:00' -%}
+          {%- set last_light = as_local(setting).strftime('%H:%M') if setting is not none else '17:00' -%}
+          {%- set alerts = ['lightning-rainy','lightning','hail','snowy-rainy','snowy','pouring','rainy'] -%}
+          {%- for day in entries -%}
+            {%- set stamp = as_datetime(day.get('datetime'), none) -%}
+            {%- if stamp is not none -%}
+              {# weather.home's daily forecasts use midnight UTC as a date label. #}
+              {%- set local = stamp if stamp.hour == 0 and stamp.minute == 0 else as_local(stamp) -%}
+              {%- if local.date() > now().date() and rows.days | length < 5 and is_number(day.get('templow')) and is_number(day.get('temperature')) -%}
+                {%- set amounts = namespace(sky=[], wet=[], result=day.get('condition','unknown'), count=0) -%}
+                {%- for hour in hourlies -%}
+                  {%- set when = as_datetime(hour.get('datetime'), none) -%}
+                  {%- if when is not none and as_local(when).date() == local.date() -%}
+                    {%- set condition = hour.get('condition','unknown') -%}
+                    {%- if condition in alerts -%}
+                      {%- set amounts.wet = amounts.wet + [condition] -%}
+                    {%- endif -%}
+                    {%- if first_light <= as_local(when).strftime('%H:%M') <= last_light and condition not in ['unknown','unavailable'] -%}
+                      {%- set amounts.sky = amounts.sky + ['sunny' if condition == 'clear-night' else condition] -%}
+                    {%- endif -%}
+                  {%- endif -%}
+                {%- endfor -%}
+                {%- for condition in amounts.sky | unique | list -%}
+                  {%- set hits = amounts.sky | select('equalto',condition) | list | length -%}
+                  {%- if hits > amounts.count -%}
+                    {%- set amounts.result = condition -%}
+                    {%- set amounts.count = hits -%}
+                  {%- endif -%}
+                {%- endfor -%}
+                {%- if day.get('condition') in alerts -%}
+                  {%- set amounts.wet = amounts.wet + [day.condition] -%}
+                {%- endif -%}
+                {%- set wet = alerts | select('in',amounts.wet) | list | first | default(none) -%}
+                {%- set rows.days = rows.days + [local.strftime('%a') ~ ',' ~ (wet or amounts.result) ~ ',' ~ day.templow ~ ',' ~ day.temperature ~ ';'] -%}
+              {%- endif -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{- now().strftime('%Y%m%d') ~ ';' ~ rows.days | join if rows.days | length == 5 else '' -}}

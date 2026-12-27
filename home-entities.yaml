@@ -1,0 +1,176 @@
+# Example Home Assistant entity mappings. Replace the entity IDs for your installation.
+# HA inputs are kept internal on the handheld.
+sensor:
+  - platform: homeassistant
+    id: grid_demand
+    entity_id: sensor.utility_meter_power
+    on_value:
+      - lambda: pocket::xcel_live.receive(x);
+  - {platform: homeassistant, id: grid_peak, entity_id: sensor.net_grid_energy_peak}
+  - {platform: homeassistant, id: grid_offpeak, entity_id: sensor.net_grid_energy_off_peak}
+  - {platform: homeassistant, id: solar_power, entity_id: sensor.powerwall_solar_power}
+  - {platform: homeassistant, id: solar_today, entity_id: sensor.powerwall_solar_generated}
+  - {platform: homeassistant, id: house_load, entity_id: sensor.powerwall_load_power}
+  - {platform: homeassistant, id: house_today, entity_id: sensor.powerwall_home_usage}
+  - {platform: homeassistant, id: weather_temp, entity_id: weather.home, attribute: temperature}
+  - {platform: homeassistant, id: weather_wind, entity_id: weather.home, attribute: wind_speed}
+  - {platform: homeassistant, id: powerwall_soc, entity_id: sensor.powerwall_percentage_charged}
+  - {platform: homeassistant, id: powerwall_power, entity_id: sensor.powerwall_battery_power}
+  - {platform: homeassistant, id: powerwall_reserve, entity_id: number.powerwall_backup_reserve}
+  - {platform: homeassistant, id: ac180_soc, entity_id: sensor.bluetti_ac180_battery_soc}
+  - {platform: homeassistant, id: ac180_ac_in, entity_id: sensor.bluetti_ac180_ac_input_power}
+  - {platform: homeassistant, id: ac180_dc_in, entity_id: sensor.bluetti_ac180_dc_input_power}
+  - {platform: homeassistant, id: ac180_out, entity_id: sensor.bluetti_ac180_ac_output_power}
+  - {platform: homeassistant, id: ac180_dc_out, entity_id: sensor.bluetti_ac180_dc_output_power}
+  - {platform: homeassistant, id: ac180_runtime, entity_id: sensor.bluetti_ac180_runtime_estimate}
+  - {platform: homeassistant, id: car_soc, entity_id: sensor.model_y_last_known_battery}
+  - {platform: homeassistant, id: car_range, entity_id: sensor.model_y_battery_range}
+  - {platform: homeassistant, id: car_miles, entity_id: sensor.cores3_dashboard_history, attribute: miles}
+  - {platform: homeassistant, id: cached_range, entity_id: sensor.cores3_dashboard_history, attribute: last_range}
+  - {platform: homeassistant, id: ac180_age, entity_id: sensor.cores3_dashboard_history, attribute: bluetti_age}
+  - {platform: homeassistant, id: up_temp, entity_id: '${upstairs_entity}', attribute: current_temperature}
+  - {platform: homeassistant, id: up_target, entity_id: '${upstairs_entity}', attribute: temperature}
+  - {platform: homeassistant, id: up_min, entity_id: '${upstairs_entity}', attribute: min_temp}
+  - {platform: homeassistant, id: up_max, entity_id: '${upstairs_entity}', attribute: max_temp}
+  - {platform: homeassistant, id: up_step, entity_id: '${upstairs_entity}', attribute: target_temp_step}
+  - {platform: homeassistant, id: down_temp, entity_id: '${downstairs_entity}', attribute: current_temperature}
+  - {platform: homeassistant, id: down_target, entity_id: '${downstairs_entity}', attribute: temperature}
+  - {platform: homeassistant, id: down_min, entity_id: '${downstairs_entity}', attribute: min_temp}
+  - {platform: homeassistant, id: down_max, entity_id: '${downstairs_entity}', attribute: max_temp}
+  - {platform: homeassistant, id: down_step, entity_id: '${downstairs_entity}', attribute: target_temp_step}
+
+text_sensor:
+  - platform: homeassistant
+    id: powerwall_battery_history
+    entity_id: sensor.cores3_battery_history
+    attribute: powerwall
+    on_value:
+      - lambda: pocket::decode(x, pocket::dashboard.powerwall_battery, 0.5f, 0.f);
+  - platform: homeassistant
+    id: bluetti_battery_history
+    entity_id: sensor.cores3_battery_history
+    attribute: bluetti
+    on_value:
+      - lambda: pocket::decode(x, pocket::dashboard.bluetti_battery, 0.5f, 0.f);
+  - platform: homeassistant
+    id: car_battery_history
+    entity_id: sensor.cores3_battery_history
+    attribute: car
+    on_value:
+      - lambda: pocket::decode(x, pocket::dashboard.car_battery, 0.5f, 0.f);
+  - platform: homeassistant
+    id: gas30_summary
+    entity_id: sensor.cores3_30_day_energy
+    attribute: gas_summary
+    on_value:
+      - lambda: pocket::gas30.read_totals(x);
+  - platform: homeassistant
+    id: gas30_therms
+    entity_id: sensor.cores3_30_day_energy
+    attribute: gas_therm_days
+    on_value:
+      - lambda: pocket::Energy30::read_series(x, pocket::gas30.usage_days);
+  - platform: homeassistant
+    id: gas30_cost
+    entity_id: sensor.cores3_30_day_energy
+    attribute: gas_cost_days
+    on_value:
+      - lambda: pocket::Energy30::read_series(x, pocket::gas30.cost_days);
+  - platform: homeassistant
+    id: energy30_totals
+    entity_id: sensor.cores3_30_day_energy
+    attribute: totals
+    on_value:
+      - lambda: pocket::energy30.read_totals(x);
+  - platform: homeassistant
+    id: energy30_cost_days
+    entity_id: sensor.cores3_30_day_energy
+    attribute: cost_days
+    on_value:
+      - lambda: pocket::energy30.read_costs(x);
+  - platform: homeassistant
+    id: daily_weather_packet
+    entity_id: sensor.cores3_daily_weather
+    attribute: five_days
+    on_value:
+      - lambda: pocket::daily_weather.decode(x);
+  - {platform: homeassistant, id: solar_reset, entity_id: sensor.powerwall_solar_generated, attribute: last_reset}
+  - {platform: homeassistant, id: house_reset, entity_id: sensor.powerwall_home_usage, attribute: last_reset}
+  - {platform: homeassistant, id: conditions, entity_id: weather.home}
+  - {platform: homeassistant, id: sun_phase, entity_id: sun.sun}
+  - {platform: homeassistant, id: up_mode, entity_id: '${upstairs_entity}'}
+  - {platform: homeassistant, id: up_activity, entity_id: sensor.upstairs_hvac_running_state}
+  - {platform: homeassistant, id: down_mode, entity_id: '${downstairs_entity}'}
+  - {platform: homeassistant, id: down_action, entity_id: '${downstairs_entity}', attribute: hvac_action}
+  - {platform: homeassistant, id: down_preset, entity_id: '${downstairs_entity}', attribute: preset_mode}
+  - {platform: homeassistant, id: down_hold, entity_id: '${downstairs_entity}', attribute: permanent_hold}
+  - platform: homeassistant
+    id: grid_history_packet
+    entity_id: sensor.cores3_dashboard_history
+    attribute: grid
+    on_value:
+      - lambda: pocket::decode(x, pocket::dashboard.grid, 0.2f, -25.4f);
+  - platform: homeassistant
+    id: solar_history_packet
+    entity_id: sensor.cores3_dashboard_history
+    attribute: solar
+    on_value:
+      - lambda: pocket::dashboard.solar_day = pocket::Dashboard::decode_history(x, pocket::dashboard.solar, 0.05f);
+  - platform: homeassistant
+    id: house_history_packet
+    entity_id: sensor.handglass_house_load_history
+    on_value:
+      - lambda: pocket::dashboard.house_at = pocket::Dashboard::decode_history(x, pocket::dashboard.house, 0.1f);
+  - platform: homeassistant
+    id: down_history_packet
+    entity_id: sensor.cores3_thermostat_history
+    attribute: down_room
+    on_value:
+      - lambda: pocket::decode(x, pocket::downstairs_history.room, 0.5f, -20.f);
+  - platform: homeassistant
+    id: up_history_packet
+    entity_id: sensor.cores3_thermostat_history
+    attribute: up_room
+    on_value:
+      - lambda: pocket::decode(x, pocket::upstairs_history.room, 0.5f, -20.f);
+  - platform: homeassistant
+    id: down_target_history
+    entity_id: sensor.cores3_thermostat_history
+    attribute: down_target
+    on_value:
+      - lambda: pocket::decode(x, pocket::downstairs_history.target, 0.5f, -20.f);
+  - platform: homeassistant
+    id: up_target_history
+    entity_id: sensor.cores3_thermostat_history
+    attribute: up_target
+    on_value:
+      - lambda: pocket::decode(x, pocket::upstairs_history.target, 0.5f, -20.f);
+  - platform: homeassistant
+    id: down_high_history
+    entity_id: sensor.cores3_thermostat_history
+    attribute: down_high
+    on_value:
+      - lambda: pocket::decode(x, pocket::downstairs_history.high, 0.5f, -20.f);
+  - platform: homeassistant
+    id: up_high_history
+    entity_id: sensor.cores3_thermostat_history
+    attribute: up_high
+    on_value:
+      - lambda: pocket::decode(x, pocket::upstairs_history.high, 0.5f, -20.f);
+  - platform: homeassistant
+    id: down_activity_history
+    entity_id: sensor.cores3_thermostat_history
+    attribute: down_activity
+    on_value:
+      - lambda: pocket::downstairs_history.activity = x;
+  - platform: homeassistant
+    id: up_activity_history
+    entity_id: sensor.cores3_thermostat_history
+    attribute: up_activity
+    on_value:
+      - lambda: pocket::upstairs_history.activity = x;
+
+binary_sensor:
+  - platform: homeassistant
+    id: up_running
+    entity_id: binary_sensor.upstairs_hvac_running

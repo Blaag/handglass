@@ -1,0 +1,4 @@
+secrets.yaml
+.esphome/
+.render-build/
+__pycache__/
